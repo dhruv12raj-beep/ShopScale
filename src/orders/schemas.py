@@ -1,3 +1,4 @@
+
 from datetime import datetime
 from decimal import Decimal
 
@@ -8,7 +9,9 @@ class OrderItemRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     product_id: int
+    variant_id: int
     name: str
+    size: str
     price: Decimal
     quantity: int
     line_total: Decimal

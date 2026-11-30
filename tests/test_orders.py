@@ -22,6 +22,15 @@ async def add_to_cart(client, headers, product_id, quantity=1):
         headers=headers,
     )
 
+async def shrink_variant_stock(client, admin_headers, product_id, stock):
+    """Admin trickery: shrink a product's lone variant's stock mid-purchase."""
+    product = (await client.get(f"/api/v1/products/{product_id}")).json()
+    variant_id = product["variants"][0]["id"]
+    await client.patch(
+        f"/api/v1/products/{product_id}/variants/{variant_id}",
+        json={"stock": stock},
+        headers=admin_headers,
+    )
 
 async def test_checkout_creates_order_and_clears_cart(client, create_product):
     headers = await auth_headers(client)
@@ -63,8 +72,8 @@ async def test_checkout_insufficient_stock_rolls_back(client, create_product, ad
     await add_to_cart(client, headers, p1, quantity=2)
     await add_to_cart(client, headers, p2, quantity=3)
 
-    # Sneak in and shrink p2's stock — only an admin can do this now!
-    await client.patch(f"/api/v1/products/{p2}", json={"stock": 1}, headers=admin_headers)
+    # Sneak in and shrink p2's VARIANT stock — only an admin can do this now!
+    await shrink_variant_stock(client, admin_headers, p2, 1)
 
     response = await client.post("/api/v1/orders/checkout", headers=headers)
     assert response.status_code == 409
@@ -113,3 +122,4 @@ async def test_get_order_not_found(client):
     headers = await auth_headers(client)
     response = await client.get("/api/v1/orders/999", headers=headers)
     assert response.status_code == 404
+

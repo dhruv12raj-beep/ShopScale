@@ -19,9 +19,7 @@ class Order(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    items: Mapped[list["OrderItem"]] = relationship(
-        cascade="all, delete-orphan"  # order items live and die with their order
-    )
+    items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan",lazy="selectin")
 
 
 class OrderItem(Base):
@@ -31,11 +29,12 @@ class OrderItem(Base):
     order_id: Mapped[int] = mapped_column(
         ForeignKey("orders.id", ondelete="CASCADE"), nullable=False
     )
-    # Deliberately NOT a foreign key — an order is history, it must survive
-    # even if the product is deleted. More on this below.
+    # Snapshots — deliberately NOT foreign keys. History survives everything.
     product_id: Mapped[int] = mapped_column(nullable=False)
-    name: Mapped[str] = mapped_column(String(255), nullable=False)  # snapshot
-    price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)  # snapshot
+    variant_id: Mapped[int] = mapped_column(nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    size: Mapped[str] = mapped_column(String(20), nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     quantity: Mapped[int] = mapped_column(nullable=False)
 
     @property

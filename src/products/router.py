@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,17 +6,60 @@ from sqlalchemy.orm import selectinload
 from src.auth.models import User
 from src.auth.security import require_admin
 from src.categories.models import Category, product_categories
+from src.categories.schemas import CategoryRead
 from src.database import get_db
-from src.products.models import Product
-from src.products.schemas import ProductCreate, ProductList, ProductRead, ProductUpdate
+from src.products.models import Product, ProductVariant
+from src.products.schemas import (
+    ProductCreate,
+    ProductList,
+    ProductRead,
+    ProductUpdate,
+    ProductVariantIn,
+    ProductVariantUpdate,
+    VariantRead,
+)
+from decimal import Decimal
 
 router = APIRouter(prefix="/products", tags=["products"])
+
+
+def product_to_read(product: Product) -> ProductRead:
+    """Serialize a product — computing each variant's effective price."""
+    return ProductRead(
+        id=product.id,
+        name=product.name,
+        price=product.price,
+        stock=product.stock,
+        created_at=product.created_at,
+        categories=[CategoryRead.model_validate(c) for c in product.categories],
+        variants=[
+            VariantRead(
+                id=v.id,
+                size=v.size,
+                price=v.price if v.price is not None else product.price,
+                stock=v.stock,
+            )
+            for v in product.variants
+        ],
+    )
+
+
+async def get_product_or_404(db: AsyncSession, product_id: int) -> Product:
+    product = await db.scalar(
+        select(Product)
+        .options(selectinload(Product.categories), selectinload(Product.variants))
+        .where(Product.id == product_id)
+    )
+    if product is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Product not found"
+        )
+    return product
 
 
 async def get_categories_or_404(
     db: AsyncSession, category_ids: list[int]
 ) -> list[Category]:
-    """Turn a list of ids into real Category objects — or 404 if any is unknown."""
     if not category_ids:
         return []
     result = await db.execute(select(Category).where(Category.id.in_(category_ids)))
@@ -57,9 +98,6 @@ async def list_products(
         count_query = count_query.where(*conditions)
         query = query.where(*conditions)
     if category_id is not None:
-        # Join through the association table. Each product appears exactly
-        # once — (product_id, category_id) is the primary key there, so the
-        # database physically cannot hold a duplicate pair.
         count_query = count_query.join(
             product_categories, product_categories.c.product_id == Product.id
         )
@@ -69,27 +107,19 @@ async def list_products(
 
     total = await db.scalar(count_query)
     result = await db.execute(
-        query.options(selectinload(Product.categories))
+        query.options(selectinload(Product.categories), selectinload(Product.variants))
         .order_by(Product.id)
         .limit(limit)
         .offset(offset)
     )
-    return ProductList(items=result.scalars().all(), total=total)
+    return ProductList(
+        items=[product_to_read(p) for p in result.scalars().all()], total=total
+    )
 
 
 @router.get("/{product_id}", response_model=ProductRead)
 async def get_product(product_id: int, db: AsyncSession = Depends(get_db)):
-    # select instead of db.get — because we need to ask for categories too
-    product = await db.scalar(
-        select(Product)
-        .options(selectinload(Product.categories))
-        .where(Product.id == product_id)
-    )
-    if product is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Product not found"
-        )
-    return product
+    return product_to_read(await get_product_or_404(db, product_id))
 
 
 @router.post("", response_model=ProductRead, status_code=status.HTTP_201_CREATED)
@@ -98,17 +128,20 @@ async def create_product(
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    product = Product(
-        name=product_in.name,
-        price=product_in.price,
-        stock=product_in.stock,
-    )
-    # Assigning the collection loads it — refresh() later keeps it loaded
+    product = Product(name=product_in.name, price=product_in.price)
+    if product_in.variants:
+        product.variants = [
+            ProductVariant(size=v.size, stock=v.stock, price=v.price)
+            for v in product_in.variants
+        ]
+    else:
+        # Single-size product: still gets a variant, so ALL stock logic stays uniform
+        product.variants = [ProductVariant(size="One Size", stock=product_in.stock)]
     product.categories = await get_categories_or_404(db, product_in.category_ids)
     db.add(product)
     await db.commit()
     await db.refresh(product)
-    return product
+    return product_to_read(product)
 
 
 @router.patch("/{product_id}", response_model=ProductRead)
@@ -118,29 +151,16 @@ async def update_product(
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    product = await db.scalar(
-        select(Product)
-        .options(selectinload(Product.categories))
-        .where(Product.id == product_id)
-    )
-    if product is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Product not found"
-        )
-
+    product = await get_product_or_404(db, product_id)
     if product_in.name is not None:
         product.name = product_in.name
     if product_in.price is not None:
         product.price = product_in.price
-    if product_in.stock is not None:
-        product.stock = product_in.stock
     if product_in.category_ids is not None:
-        # Replacement semantics: the list you send IS the new complete list
         product.categories = await get_categories_or_404(db, product_in.category_ids)
-
     await db.commit()
     await db.refresh(product)
-    return product
+    return product_to_read(product)
 
 
 @router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -155,4 +175,82 @@ async def delete_product(
             status_code=status.HTTP_404_NOT_FOUND, detail="Product not found"
         )
     await db.delete(product)
+    await db.commit()
+
+
+# ---------- Variant management (admin) ----------
+
+
+@router.post(
+    "/{product_id}/variants", response_model=ProductRead, status_code=status.HTTP_201_CREATED
+)
+async def add_variant(
+    product_id: int,
+    variant_in: ProductVariantIn,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    product = await get_product_or_404(db, product_id)
+    if any(v.size == variant_in.size for v in product.variants):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Size '{variant_in.size}' already exists for this product",
+        )
+    product.variants.append(
+        ProductVariant(size=variant_in.size, stock=variant_in.stock, price=variant_in.price)
+    )
+    await db.commit()
+    await db.refresh(product)
+    return product_to_read(product)
+
+
+@router.patch("/{product_id}/variants/{variant_id}", response_model=ProductRead)
+async def update_variant(
+    product_id: int,
+    variant_id: int,
+    variant_in: ProductVariantUpdate,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    product = await get_product_or_404(db, product_id)
+    variant = next((v for v in product.variants if v.id == variant_id), None)
+    if variant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Variant not found"
+        )
+    if variant_in.size is not None:
+        if any(v.size == variant_in.size for v in product.variants if v.id != variant_id):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Size '{variant_in.size}' already exists for this product",
+            )
+        variant.size = variant_in.size
+    if variant_in.stock is not None:
+        variant.stock = variant_in.stock
+    if variant_in.price is not None:
+        variant.price = variant_in.price
+    await db.commit()
+    await db.refresh(product)
+    return product_to_read(product)
+
+
+@router.delete("/{product_id}/variants/{variant_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_variant(
+    product_id: int,
+    variant_id: int,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    product = await get_product_or_404(db, product_id)
+    variant = next((v for v in product.variants if v.id == variant_id), None)
+    if variant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Variant not found"
+        )
+    if len(product.variants) == 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete the last variant of a product",
+        )
+    await db.delete(variant)
     await db.commit()

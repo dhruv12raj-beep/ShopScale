@@ -68,13 +68,16 @@ async def admin_headers(client, db_session):
 
 @pytest.fixture
 async def create_product(client, admin_headers):
-    """Create a product — as an admin, because now only admins can."""
+    """Create a product — as an admin. Pass variants=[...] for a sized product."""
 
-    async def _create(stock=5, price="10.00", name="Mouse"):
+    async def _create(stock=5, price="10.00", name="Mouse", variants=None):
+        payload = {"name": name, "price": price}
+        if variants is not None:
+            payload["variants"] = variants
+        else:
+            payload["stock"] = stock
         response = await client.post(
-            "/api/v1/products",
-            json={"name": name, "price": price, "stock": stock},
-            headers=admin_headers,
+            "/api/v1/products", json=payload, headers=admin_headers
         )
         return response.json()["id"]
 

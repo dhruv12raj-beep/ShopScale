@@ -12,16 +12,21 @@ async def auth_headers(client, email="alice@example.com"):
     ).json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
-
-async def buy(client, headers, product_id, quantity=1):
-    """Add to cart and check out — the purchase that unlocks reviewing."""
+async def buy(client, headers, product_id, admin_headers, quantity=1):
+    """Add to cart, check out, then mark the order paid
+    (admin stands in for the payment provider until Stripe arrives)."""
     await client.post(
         "/api/v1/cart/items",
         json={"product_id": product_id, "quantity": quantity},
         headers=headers,
     )
-    return (await client.post("/api/v1/orders/checkout", headers=headers)).json()
-
+    order = (await client.post("/api/v1/orders/checkout", headers=headers)).json()
+    await client.patch(
+        f"/api/v1/admin/orders/{order['id']}/status",
+        json={"status": "paid"},
+        headers=admin_headers,
+    )
+    return order
 
 async def review(client, headers, product_id, rating=5, comment=None):
     payload = {"rating": rating}
@@ -32,10 +37,10 @@ async def review(client, headers, product_id, rating=5, comment=None):
     )
 
 
-async def test_create_review(client, create_product):
+async def test_create_review(client, create_product, admin_headers):
     headers = await auth_headers(client)
     product_id = await create_product()
-    await buy(client, headers, product_id)
+    await buy(client, headers, product_id, admin_headers)
     response = await review(client, headers, product_id, rating=5, comment="Great!")
     assert response.status_code == 201
     data = response.json()
@@ -65,27 +70,27 @@ async def test_review_unknown_product(client):
     assert response.status_code == 404
 
 
-async def test_review_twice_conflict(client, create_product):
+async def test_review_twice_conflict(client, create_product, admin_headers):
     headers = await auth_headers(client)
     product_id = await create_product()
-    await buy(client, headers, product_id)
+    await buy(client, headers, product_id, admin_headers)
     await review(client, headers, product_id)
     response = await review(client, headers, product_id)
     assert response.status_code == 409
 
 
-async def test_review_rating_out_of_range(client, create_product):
+async def test_review_rating_out_of_range(client, create_product, admin_headers):
     headers = await auth_headers(client)
     product_id = await create_product()
-    await buy(client, headers, product_id)
+    await buy(client, headers, product_id, admin_headers)
     assert (await review(client, headers, product_id, rating=0)).status_code == 422
     assert (await review(client, headers, product_id, rating=6)).status_code == 422
 
 
-async def test_list_reviews_public(client, create_product):
+async def test_list_reviews_public(client, create_product, admin_headers):
     headers = await auth_headers(client)
     product_id = await create_product()
-    await buy(client, headers, product_id)
+    await buy(client, headers, product_id, admin_headers)
     await review(client, headers, product_id, comment="Nice")
 
     response = await client.get(f"/api/v1/products/{product_id}/reviews")
@@ -96,10 +101,10 @@ async def test_list_reviews_public(client, create_product):
     assert (await client.get("/api/v1/products/999/reviews")).status_code == 404
 
 
-async def test_update_own_review(client, create_product):
+async def test_update_own_review(client, create_product, admin_headers):
     headers = await auth_headers(client)
     product_id = await create_product()
-    await buy(client, headers, product_id)
+    await buy(client, headers, product_id, admin_headers)
     await review(client, headers, product_id, rating=5)
     review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()[0]["id"]
 
@@ -110,10 +115,10 @@ async def test_update_own_review(client, create_product):
     assert response.json()["rating"] == 4
 
 
-async def test_update_other_users_review_forbidden(client, create_product):
+async def test_update_other_users_review_forbidden(client, create_product, admin_headers):
     alice = await auth_headers(client, "alice@example.com")
     product_id = await create_product()
-    await buy(client, alice, product_id)
+    await buy(client, alice, product_id, admin_headers)
     await review(client, alice, product_id)
     review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()[0]["id"]
 
@@ -124,10 +129,10 @@ async def test_update_other_users_review_forbidden(client, create_product):
     assert response.status_code == 403
 
 
-async def test_delete_own_review(client, create_product):
+async def test_delete_own_review(client, create_product, admin_headers):
     headers = await auth_headers(client)
     product_id = await create_product()
-    await buy(client, headers, product_id)
+    await buy(client, headers, product_id, admin_headers)
     await review(client, headers, product_id)
     review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()[0]["id"]
 
@@ -139,7 +144,7 @@ async def test_delete_own_review(client, create_product):
 async def test_admin_can_delete_any_review(client, create_product, admin_headers):
     alice = await auth_headers(client, "alice@example.com")
     product_id = await create_product()
-    await buy(client, alice, product_id)
+    await buy(client, alice, product_id, admin_headers)
     await review(client, alice, product_id)
     review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()[0]["id"]
 
@@ -147,13 +152,13 @@ async def test_admin_can_delete_any_review(client, create_product, admin_headers
     assert response.status_code == 204
 
 
-async def test_product_shows_rating_summary(client, create_product):
+async def test_product_shows_rating_summary(client, create_product, admin_headers):
     product_id = await create_product()
     alice = await auth_headers(client, "alice@example.com")
-    await buy(client, alice, product_id)
+    await buy(client, alice, product_id, admin_headers)
     await review(client, alice, product_id, rating=4)
     bob = await auth_headers(client, "bob@example.com")
-    await buy(client, bob, product_id)
+    await buy(client, bob, product_id, admin_headers)
     await review(client, bob, product_id, rating=5)
 
     data = (await client.get(f"/api/v1/products/{product_id}")).json()

@@ -40,7 +40,7 @@ async def test_checkout_creates_order_and_clears_cart(client, create_product):
     response = await client.post("/api/v1/orders/checkout", headers=headers)
     assert response.status_code == 201
     order = response.json()
-    assert order["status"] == "paid"
+    assert order["status"] == "pending"
     assert Decimal(order["total"]) == Decimal("20.00")
     assert len(order["items"]) == 1
     assert order["items"][0]["quantity"] == 2

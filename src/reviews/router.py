@@ -23,8 +23,8 @@ async def get_product_or_404(db: AsyncSession, product_id: int) -> Product:
 
 
 async def has_purchased(db: AsyncSession, user_id: int, product_id: int) -> bool:
-    """The receipt is the permission: does this user have a paid order
-    containing this product? One JOIN across order_items and orders answers it."""
+    """The receipt is the permission: does this user have a PAID (or later)
+    order containing this product? Pending doesn't count — money hasn't moved."""
     count = await db.scalar(
         select(func.count())
         .select_from(OrderItem)
@@ -32,11 +32,10 @@ async def has_purchased(db: AsyncSession, user_id: int, product_id: int) -> bool
         .where(
             Order.user_id == user_id,
             OrderItem.product_id == product_id,
-            Order.status == "paid",  # extend to shipped/delivered when lifecycle lands
+            Order.status.in_(("paid", "shipped", "delivered")),
         )
     )
     return count > 0
-
 
 async def serialize_reviews(db: AsyncSession, reviews: list[Review]) -> list[ReviewRead]:
     """Batch-load author emails — ONE query for all reviews, not one each (no N+1)."""

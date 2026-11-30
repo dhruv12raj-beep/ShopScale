@@ -13,6 +13,7 @@ from src.orders.models import Order, OrderItem
 from src.orders.schemas import OrderRead
 from src.products.models import Product
 from src.products.models import Product, ProductVariant
+from src.orders.service import return_stock
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -77,9 +78,16 @@ async def checkout(
         )
 
         db.add(order)
+        await db.flush()
+        order_id = order.id  # capture the order ID before commit
         await db.commit()
-        await db.refresh(order)
 
+        result = await db.execute(
+            select(Order)
+            .where(Order.id == order_id)
+            .options(selectinload(Order.items))
+        )
+        order = result.scalar_one()
         return order
 
     except Exception:
@@ -119,4 +127,30 @@ async def get_order(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Order not found"
         )
+    return order
+
+@router.post("/{order_id}/cancel", response_model=OrderRead)
+async def cancel_order(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    order = await db.scalar(
+        select(Order)
+        .where(Order.id == order_id, Order.user_id == current_user.id)
+        .options(selectinload(Order.items))
+    )
+    if order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Order not found"
+        )
+    if order.status != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Only pending orders can be cancelled (this one is '{order.status}')",
+        )
+    order.status = "cancelled"
+    await return_stock(db, order)
+    await db.commit()
+    await db.refresh(order)
     return order

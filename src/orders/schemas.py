@@ -1,8 +1,10 @@
-
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
+
+OrderStatus = Literal["pending", "paid", "shipped", "delivered", "cancelled"]
 
 
 class OrderItemRead(BaseModel):
@@ -21,7 +23,11 @@ class OrderRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    status: str
+    status: OrderStatus
     total: Decimal
     created_at: datetime
     items: list[OrderItemRead]
+
+
+class OrderStatusUpdate(BaseModel):
+    status: OrderStatus

@@ -6,6 +6,17 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
 
+ORDER_STATUSES = ("pending", "paid", "shipped", "delivered", "cancelled")
+
+# Which statuses each status may move to. Anything else → 409.
+ALLOWED_TRANSITIONS = {
+    "pending": {"paid", "cancelled"},
+    "paid": {"shipped"},
+    "shipped": {"delivered"},
+    "delivered": set(),   # terminal
+    "cancelled": set(),   # terminal
+}
+
 
 class Order(Base):
     __tablename__ = "orders"
@@ -14,12 +25,12 @@ class Order(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    status: Mapped[str] = mapped_column(String(20), default="paid", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
     total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan",lazy="selectin")
+    items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan")
 
 
 class OrderItem(Base):
@@ -27,9 +38,8 @@ class OrderItem(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     order_id: Mapped[int] = mapped_column(
-        ForeignKey("orders.id", ondelete="CASCADE"), nullable=False
+        ForeignKey("orders.id", ondelete="CASCADE"), nullable=False 
     )
-    # Snapshots — deliberately NOT foreign keys. History survives everything.
     product_id: Mapped[int] = mapped_column(nullable=False)
     variant_id: Mapped[int] = mapped_column(nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)

@@ -58,13 +58,17 @@ class VariantRead(BaseModel):
 
 
 class ProductRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     price: Decimal
-    stock: int  # total across all variants
+    stock: int
     created_at: datetime
     categories: list[CategoryRead] = Field(default_factory=list)
     variants: list[VariantRead] = Field(default_factory=list)
+    rating_avg: Decimal | None = None  # None = no reviews yet
+    rating_count: int = 0
 
 
 class ProductList(BaseModel):

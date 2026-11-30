@@ -19,12 +19,31 @@ from src.products.schemas import (
     VariantRead,
 )
 from decimal import Decimal
+from src.reviews.models import Review
+
 
 router = APIRouter(prefix="/products", tags=["products"])
 
 
-def product_to_read(product: Product) -> ProductRead:
-    """Serialize a product — computing each variant's effective price."""
+async def get_ratings(db: AsyncSession, product_ids: list[int]) -> dict:
+    """ONE aggregate query for a whole page of products — never one per product."""
+    if not product_ids:
+        return {}
+    result = await db.execute(
+        select(Review.product_id, func.avg(Review.rating), func.count(Review.id))
+        .where(Review.product_id.in_(product_ids))
+        .group_by(Review.product_id)
+    )
+    return {
+        product_id: (Decimal(str(avg)).quantize(Decimal("0.01")), count)
+        for product_id, avg, count in result.all()
+    }
+
+
+def product_to_read(product: Product, ratings: dict | None = None) -> ProductRead:
+    """Serialize a product. ratings: {product_id: (avg, count)} — optional."""
+    ratings = ratings or {}
+    avg, count = ratings.get(product.id, (None, 0))
     return ProductRead(
         id=product.id,
         name=product.name,
@@ -41,7 +60,21 @@ def product_to_read(product: Product) -> ProductRead:
             )
             for v in product.variants
         ],
+        rating_avg=avg,
+        rating_count=count,
     )
+
+
+async def serialize_product(db: AsyncSession, product: Product) -> ProductRead:
+    ratings = await get_ratings(db, [product.id])
+    return product_to_read(product, ratings)
+
+
+async def serialize_products(
+    db: AsyncSession, products: list[Product]
+) -> list[ProductRead]:
+    ratings = await get_ratings(db, [p.id for p in products])
+    return [product_to_read(p, ratings) for p in products]
 
 
 async def get_product_or_404(db: AsyncSession, product_id: int) -> Product:
@@ -113,13 +146,13 @@ async def list_products(
         .offset(offset)
     )
     return ProductList(
-        items=[product_to_read(p) for p in result.scalars().all()], total=total
+        items=await serialize_products(db, result.scalars().all()), total=total
     )
 
 
 @router.get("/{product_id}", response_model=ProductRead)
 async def get_product(product_id: int, db: AsyncSession = Depends(get_db)):
-    return product_to_read(await get_product_or_404(db, product_id))
+        return await serialize_product(db, await get_product_or_404(db, product_id))
 
 
 @router.post("", response_model=ProductRead, status_code=status.HTTP_201_CREATED)
@@ -141,7 +174,7 @@ async def create_product(
     db.add(product)
     await db.commit()
     await db.refresh(product)
-    return product_to_read(product)
+    return await serialize_product(db, product)
 
 
 @router.patch("/{product_id}", response_model=ProductRead)
@@ -160,7 +193,7 @@ async def update_product(
         product.categories = await get_categories_or_404(db, product_in.category_ids)
     await db.commit()
     await db.refresh(product)
-    return product_to_read(product)
+    return await serialize_product(db, product)
 
 
 @router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -201,7 +234,7 @@ async def add_variant(
     )
     await db.commit()
     await db.refresh(product)
-    return product_to_read(product)
+    return await serialize_product(db, product)
 
 
 @router.patch("/{product_id}/variants/{variant_id}", response_model=ProductRead)
@@ -231,7 +264,7 @@ async def update_variant(
         variant.price = variant_in.price
     await db.commit()
     await db.refresh(product)
-    return product_to_read(product)
+    return await serialize_product(db, product)
 
 
 @router.delete("/{product_id}/variants/{variant_id}", status_code=status.HTTP_204_NO_CONTENT)

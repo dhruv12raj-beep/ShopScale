@@ -5,6 +5,9 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "local"
     DATABASE_URL: str
     SECRET_KEY: str
+    razorpay_key_id: str = ""
+    razorpay_key_secret: str = ""
+    razorpay_webhook_secret: str = ""
 
     model_config = {"env_file": ".env"}
 

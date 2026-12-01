@@ -31,6 +31,11 @@ class Order(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan")
+        # Payment provider linkage — filled in only when payment is initiated/made
+    razorpay_order_id: Mapped[str | None] = mapped_column(
+        String(100), nullable=True, unique=True
+    )
+    razorpay_payment_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
 
 class OrderItem(Base):

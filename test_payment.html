@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+<head><title>Shop Scale — test payment</title></head>
+<body>
+  <h3>Shop Scale test payment</h3>
+  <input id="token" placeholder="Paste your JWT (no 'Bearer ')">
+  <input id="order" placeholder="Your order id">
+  <button onclick="pay()">Pay</button>
+  <pre id="out"></pre>
+
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script>
+    async function pay() {
+      const token = document.getElementById("token").value;
+      const orderId = document.getElementById("order").value;
+      const res = await fetch(`http://localhost:8000/api/v1/orders/${orderId}/pay`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const params = await res.json();
+      document.getElementById("out").textContent = JSON.stringify(params, null, 2);
+
+      const rzp = new Razorpay({
+        key: params.key_id,
+        amount: params.amount,
+        currency: params.currency,
+        name: "Shop Scale",
+        order_id: params.razorpay_order_id,
+        handler: async function (response) {
+          const verify = await fetch(
+            `http://localhost:8000/api/v1/orders/${orderId}/verify-payment`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            }
+          );
+          document.getElementById("out").textContent = JSON.stringify(
+            await verify.json(), null, 2
+          );
+        },
+      });
+      rzp.open();
+    }
+  </script>
+</body>
+</html>

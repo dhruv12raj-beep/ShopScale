@@ -10,6 +10,8 @@ from src.orders.router import router as orders_router
 from src.admin.router import router as admin_router
 from src.categories.router import router as categories_router
 from src.reviews.router import router as reviews_router
+from fastapi.middleware.cors import CORSMiddleware
+from src.payments.router import router as payments_router
 
 
 app = FastAPI(title="Shop Scale")
@@ -21,7 +23,15 @@ app.include_router(orders_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
 app.include_router(categories_router, prefix="/api/v1")
 app.include_router(reviews_router, prefix="/api/v1")
+app.include_router(payments_router, prefix="/api/v1")
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    #allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.get("/health")
 async def health():

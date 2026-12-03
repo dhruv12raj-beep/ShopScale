@@ -17,6 +17,8 @@ import logging
 from contextlib import asynccontextmanager, suppress
 from src.orders.reaper import reaper_loop
 from src.wishlist.router import router as wishlist_router
+from fastapi.middleware.cors import CORSMiddleware
+
 
 logging.basicConfig(level=logging.INFO)  # see the reaper's logs in the console
 
@@ -31,6 +33,14 @@ async def lifespan(app: FastAPI):
         await task
 
 app = FastAPI(title="Shop Scale", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 app.include_router(products_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")

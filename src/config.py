@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
+    pending_order_expiry_minutes: int = 30
+    reaper_interval_seconds: int = 60
 
     model_config = {"env_file": ".env"}
 

@@ -1,7 +1,7 @@
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import delete, select
+from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy import delete, select, update, asc , desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -14,10 +14,19 @@ from src.orders.schemas import OrderRead
 from src.products.models import Product
 from src.products.models import Product, ProductVariant
 from src.orders.service import return_stock
+from typing import Literal
+from src.orders.schemas import OrderRead, OrderStatus
+from src.pagination import Page, SortOrder
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
+OrderSort = Literal["id", "total", "created_at"]
 
+ORDER_SORT_COLUMNS = {
+    "id": Order.id,
+    "total": Order.total,
+    "created_at": Order.created_at,
+}
 
 @router.post("/checkout", response_model=OrderRead, status_code=status.HTTP_201_CREATED)
 async def checkout(
@@ -98,18 +107,32 @@ async def checkout(
 
 
 
-@router.get("", response_model=list[OrderRead])
-async def list_my_orders(
+@router.get("", response_model=Page[OrderRead])
+async def list_orders(
+    order_status: OrderStatus | None = Query(default=None, alias="status"),
+    sort: OrderSort = "id",
+    order: SortOrder = "desc",  # newest first — the sensible default for history
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    conditions = [Order.user_id == current_user.id]
+    if order_status is not None:
+        conditions.append(Order.status == order_status)
+    total = await db.scalar(
+        select(func.count()).select_from(Order).where(*conditions)
+    )
+    direction = desc if order == "desc" else asc
     result = await db.execute(
         select(Order)
-        .where(Order.user_id == current_user.id)
-        .options(selectinload(Order.items))  # load items eagerly — see tip below
-        .order_by(Order.id.desc())  # newest first
+        .where(*conditions)
+        .options(selectinload(Order.items))
+        .order_by(direction(ORDER_SORT_COLUMNS[sort]), Order.id)
+        .limit(limit)
+        .offset(offset)
     )
-    return result.scalars().all()
+    return Page[OrderRead](items=result.scalars().all(), total=total)
 
 
 @router.get("/{order_id}", response_model=OrderRead)
@@ -144,12 +167,20 @@ async def cancel_order(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Order not found"
         )
-    if order.status != "pending":
+
+    # Conditional UPDATE — the reaper might have cancelled this order a moment
+    # ago. Win the transition atomically or refuse: never return stock twice.
+    won = await db.execute(
+        update(Order)
+        .where(Order.id == order.id, Order.status == "pending")
+        .values(status="cancelled")
+    )
+    if won.rowcount == 0:
+        await db.refresh(order)  # reload the TRUE status for the message
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Only pending orders can be cancelled (this one is '{order.status}')",
         )
-    order.status = "cancelled"
     await return_stock(db, order)
     await db.commit()
     await db.refresh(order)

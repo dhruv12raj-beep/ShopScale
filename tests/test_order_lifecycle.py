@@ -100,7 +100,7 @@ async def test_admin_lists_all_orders(client, create_product, admin_headers):
 
     response = await client.get("/api/v1/admin/orders", headers=admin_headers)
     assert response.status_code == 200
-    assert len(response.json()) == 2
+    assert len(response.json()["items"]) == 2
 
 
 async def test_admin_filters_by_status(client, create_product, admin_headers):
@@ -114,9 +114,9 @@ async def test_admin_filters_by_status(client, create_product, admin_headers):
         "/api/v1/admin/orders", params={"status": "pending"}, headers=admin_headers
     )
     body = response.json()
-    assert len(body) == 1
-    assert body[0]["id"] == order2["id"]
-    assert body[0]["status"] == "pending"
+    assert len(body["items"]) == 1
+    assert body["items"][0]["id"] == order2["id"]
+    assert body["items"][0]["status"] == "pending"
 
 
 async def test_admin_walks_full_lifecycle(client, create_product, admin_headers):

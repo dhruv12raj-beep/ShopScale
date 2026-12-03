@@ -1,4 +1,5 @@
 from decimal import Decimal
+from xmlrpc import client
 
 PASSWORD = "supersecret123"
 
@@ -84,7 +85,7 @@ async def test_checkout_insufficient_stock_rolls_back(client, create_product, ad
     cart = (await client.get("/api/v1/cart", headers=headers)).json()
     assert len(cart["items"]) == 2
     orders = (await client.get("/api/v1/orders", headers=headers)).json()
-    assert orders == []
+    assert orders["items"] == []
 
 
 async def test_order_items_snapshot_prices(client, create_product, admin_headers):
@@ -97,7 +98,8 @@ async def test_order_items_snapshot_prices(client, create_product, admin_headers
         f"/api/v1/products/{product_id}", json={"price": "99.00"}, headers=admin_headers
     )
     history = (await client.get("/api/v1/orders", headers=headers)).json()
-    assert Decimal(history[0]["items"][0]["price"]) == Decimal("10.00")
+    orders = history["items"]
+    assert Decimal(orders[0]["items"][0]["price"]) == Decimal("10.00")
     assert Decimal(order["total"]) == Decimal("10.00")
 
 
@@ -115,8 +117,9 @@ async def test_orders_are_private(client, create_product):
 
     response = await client.get(f"/api/v1/orders/{order['id']}", headers=bob)
     assert response.status_code == 404
-    assert (await client.get("/api/v1/orders", headers=bob)).json() == []
-
+    body = (await client.get("/api/v1/orders", headers=bob)).json()
+    assert body["items"] == []
+    assert body["total"] == 0
 
 async def test_get_order_not_found(client):
     headers = await auth_headers(client)

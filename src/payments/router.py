@@ -1,7 +1,7 @@
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import select , update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -13,6 +13,8 @@ from src.orders.models import Order
 from src.orders.schemas import OrderRead
 from src.payments import razorpay_client
 from src.payments.schemas import PaymentInit, PaymentVerify
+
+
 
 router = APIRouter(tags=["payments"])
 
@@ -77,18 +79,13 @@ async def verify_payment(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    
     order = await get_own_order(db, current_user.id, order_id)
 
     if order.status == "paid":
         return order  # idempotent — the webhook may have gotten here first
-    if order.status != "pending":
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Cannot pay an order that is '{order.status}'",
-        )
 
-    # A REAL signature for a DIFFERENT order must not unlock this one —
-    # otherwise you could pay ₹10 and mark the ₹10,000 order paid
+    # A REAL signature for a DIFFERENT order must not unlock this one
     if payload.razorpay_order_id != order.razorpay_order_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -104,8 +101,20 @@ async def verify_payment(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid payment signature"
         )
 
-    order.status = "paid"
-    order.razorpay_payment_id = payload.razorpay_payment_id
+    # Conditional UPDATE — the reaper might have expired this order while the
+    # user was typing their UPI PIN. Win atomically or refuse: money never
+    # flips a cancelled order back to paid.
+    won = await db.execute(
+        update(Order)
+        .where(Order.id == order.id, Order.status == "pending")
+        .values(status="paid", razorpay_payment_id=payload.razorpay_payment_id)
+    )
+    if won.rowcount == 0:
+        await db.refresh(order)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot pay an order that is '{order.status}' — it expired or was cancelled",
+        )
     await db.commit()
     await db.refresh(order)
     return order
@@ -129,11 +138,17 @@ async def razorpay_webhook(request: Request, db: AsyncSession = Depends(get_db))
         order = await db.scalar(
             select(Order).where(Order.razorpay_order_id == payment.get("order_id"))
         )
-        if order is not None and order.status == "pending":
-            order.status = "paid"
-            order.razorpay_payment_id = payment.get("id")
+        
+        if order is not None:
+            # Conditional UPDATE: only a STILL-pending order flips to paid.
+            # Frontend beat us here? 0 rows, no harm. Reaper expired it a
+            # moment ago? 0 rows — a captured payment on a cancelled order
+            # becomes a refund case, never a fake 'paid'.
+            await db.execute(
+                update(Order)
+                .where(Order.id == order.id, Order.status == "pending")
+                .values(status="paid", razorpay_payment_id=payment.get("id"))
+            )
             await db.commit()
 
-    # Always 200 for signed events — even unknown orders — so Razorpay
-    # doesn't retry forever. Retries only help transient failures.
     return {"status": "ok"}

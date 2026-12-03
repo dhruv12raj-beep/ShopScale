@@ -21,7 +21,7 @@ async def test_list_users_requires_admin(client):
 async def test_admin_can_list_users(client, admin_headers):
     response = await client.get("/api/v1/admin/users", headers=admin_headers)
     assert response.status_code == 200
-    emails = [u["email"] for u in response.json()]
+    emails = [u["email"] for u in response.json()["items"]]  
     assert "admin@example.com" in emails
 
 
@@ -29,7 +29,7 @@ async def test_admin_can_promote_user(client, admin_headers):
     await client.post(
         "/api/v1/auth/register", json={"email": "bob@example.com", "password": "password123"}
     )
-    users = (await client.get("/api/v1/admin/users", headers=admin_headers)).json()
+    users = (await client.get("/api/v1/admin/users", headers=admin_headers)).json()["items"]
     bob = next(u for u in users if u["email"] == "bob@example.com")
     assert bob["is_admin"] is False
 

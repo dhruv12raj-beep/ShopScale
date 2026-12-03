@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,6 +9,8 @@ from src.orders.models import Order, OrderItem
 from src.products.models import Product
 from src.reviews.models import Review
 from src.reviews.schemas import ReviewCreate, ReviewRead, ReviewUpdate
+from src.pagination import Page
+
 
 router = APIRouter(tags=["reviews"])
 
@@ -58,15 +60,27 @@ async def serialize_reviews(db: AsyncSession, reviews: list[Review]) -> list[Rev
     ]
 
 
-@router.get("/products/{product_id}/reviews", response_model=list[ReviewRead])
-async def list_reviews(product_id: int, db: AsyncSession = Depends(get_db)):
+@router.get("/products/{product_id}/reviews", response_model=Page[ReviewRead])
+async def list_reviews(
+    product_id: int,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
     await get_product_or_404(db, product_id)
+    total = await db.scalar(
+        select(func.count()).select_from(Review).where(Review.product_id == product_id)
+    )
     result = await db.execute(
         select(Review)
         .where(Review.product_id == product_id)
-        .order_by(Review.id.desc())  # newest first
+        .order_by(Review.id.desc())  # newest first — the one sort reviews need
+        .limit(limit)
+        .offset(offset)
     )
-    return await serialize_reviews(db, result.scalars().all())
+    return Page[ReviewRead](
+        items=await serialize_reviews(db, result.scalars().all()), total=total
+    )
 
 
 @router.post(

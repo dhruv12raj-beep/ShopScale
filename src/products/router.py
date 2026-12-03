@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, status , Query
+from sqlalchemy import func, select, asc, desc, nullslast
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -11,7 +11,6 @@ from src.database import get_db
 from src.products.models import Product, ProductVariant
 from src.products.schemas import (
     ProductCreate,
-    ProductList,
     ProductRead,
     ProductUpdate,
     ProductVariantIn,
@@ -20,10 +19,21 @@ from src.products.schemas import (
 )
 from decimal import Decimal
 from src.reviews.models import Review
+from typing import Literal
+from src.pagination import Page, SortOrder
 
 
 router = APIRouter(prefix="/products", tags=["products"])
 
+ProductSort = Literal["id", "name", "price", "created_at", "rating"]
+
+# The ONLY columns a user may ever sort by — the string never touches SQL
+PRODUCT_SORT_COLUMNS = {
+    "id": Product.id,
+    "name": Product.name,
+    "price": Product.price,
+    "created_at": Product.created_at,
+}
 
 async def get_ratings(db: AsyncSession, product_ids: list[int]) -> dict:
     """ONE aggregate query for a whole page of products — never one per product."""
@@ -105,16 +115,19 @@ async def get_categories_or_404(
     return list(categories)
 
 
-@router.get("", response_model=ProductList)
+@router.get("", response_model=Page[ProductRead])
 async def list_products(
     search: str | None = None,
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
     category_id: int | None = None,
-    limit: int = 20,
-    offset: int = 0,
+    sort: ProductSort = "id",
+    order: SortOrder = "asc",
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
+    # --- idea ②: collect filters, apply at the end ---
     conditions = []
     if search:
         conditions.append(Product.name.ilike(f"%{search}%"))
@@ -137,15 +150,32 @@ async def list_products(
         query = query.join(
             product_categories, product_categories.c.product_id == Product.id
         )
-
     total = await db.scalar(count_query)
+
+    # --- idea ③⑤: turn the sort string into a real column ---
+    if sort == "rating":
+        ratings = (
+            select(Review.product_id, func.avg(Review.rating).label("avg_rating"))
+            .group_by(Review.product_id)
+            .subquery()
+        )
+        query = query.outerjoin(ratings, Product.id == ratings.c.product_id)
+        sort_col = ratings.c.avg_rating
+    else:
+        sort_col = PRODUCT_SORT_COLUMNS[sort]
+
+    direction = desc if order == "desc" else asc
+    ordering = direction(sort_col)
+    if sort == "rating":
+        ordering = nullslast(ordering)  # unrated products sink last, both engines
+
     result = await db.execute(
         query.options(selectinload(Product.categories), selectinload(Product.variants))
-        .order_by(Product.id)
+        .order_by(ordering, Product.id)  # idea ⑥: id tiebreaker → stable pages
         .limit(limit)
         .offset(offset)
     )
-    return ProductList(
+    return Page[ProductRead](
         items=await serialize_products(db, result.scalars().all()), total=total
     )
 

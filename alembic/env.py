@@ -15,6 +15,7 @@ from src.cart.models import CartItem  # noqa: F401
 from src.orders.models import Order, OrderItem  # noqa: F401
 from src.categories.models import Category, product_categories  # noqa: F401
 from src.reviews.models import Review  # noqa: F401
+from src.wishlist.models import WishlistItem  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

@@ -96,8 +96,8 @@ async def test_list_reviews_public(client, create_product, admin_headers):
     response = await client.get(f"/api/v1/products/{product_id}/reviews")
     assert response.status_code == 200
     body = response.json()
-    assert len(body) == 1
-    assert body[0]["email"] == "alice@example.com"
+    assert len(body["items"]) == 1
+    assert body["items"][0]["email"] == "alice@example.com"
     assert (await client.get("/api/v1/products/999/reviews")).status_code == 404
 
 
@@ -106,7 +106,7 @@ async def test_update_own_review(client, create_product, admin_headers):
     product_id = await create_product()
     await buy(client, headers, product_id, admin_headers)
     await review(client, headers, product_id, rating=5)
-    review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()[0]["id"]
+    review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()["items"][0]["id"]
 
     response = await client.patch(
         f"/api/v1/reviews/{review_id}", json={"rating": 4}, headers=headers
@@ -120,7 +120,7 @@ async def test_update_other_users_review_forbidden(client, create_product, admin
     product_id = await create_product()
     await buy(client, alice, product_id, admin_headers)
     await review(client, alice, product_id)
-    review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()[0]["id"]
+    review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()["items"][0]["id"]
 
     bob = await auth_headers(client, "bob@example.com")
     response = await client.patch(
@@ -134,11 +134,11 @@ async def test_delete_own_review(client, create_product, admin_headers):
     product_id = await create_product()
     await buy(client, headers, product_id, admin_headers)
     await review(client, headers, product_id)
-    review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()[0]["id"]
+    review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()["items"][0]["id"]
 
     response = await client.delete(f"/api/v1/reviews/{review_id}", headers=headers)
     assert response.status_code == 204
-    assert (await client.get(f"/api/v1/products/{product_id}/reviews")).json() == []
+    assert (await client.get(f"/api/v1/products/{product_id}/reviews")).json()["items"] == []
 
 
 async def test_admin_can_delete_any_review(client, create_product, admin_headers):
@@ -146,7 +146,7 @@ async def test_admin_can_delete_any_review(client, create_product, admin_headers
     product_id = await create_product()
     await buy(client, alice, product_id, admin_headers)
     await review(client, alice, product_id)
-    review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()[0]["id"]
+    review_id = (await client.get(f"/api/v1/products/{product_id}/reviews")).json()["items"][0]["id"]
 
     response = await client.delete(f"/api/v1/reviews/{review_id}", headers=admin_headers)
     assert response.status_code == 204

@@ -71,6 +71,6 @@ class ProductRead(BaseModel):
     rating_count: int = 0
 
 
-class ProductList(BaseModel):
-    items: list[ProductRead]
-    total: int
+# class ProductList(BaseModel):
+#     items: list[ProductRead]
+#     total: int

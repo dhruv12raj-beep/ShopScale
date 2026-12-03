@@ -104,7 +104,7 @@ async def test_pay_returns_checkout_params(client, create_product, payment_env, 
 
     # Initiating payment doesn't PAY — only verification does
     orders = (await client.get("/api/v1/orders", headers=headers)).json()
-    assert orders[0]["status"] == "pending"
+    assert orders["items"][0]["status"] == "pending"
 
 
 async def test_pay_reuses_existing_razorpay_order(client, create_product, payment_env, fake_razorpay):
@@ -173,7 +173,7 @@ async def test_verify_rejects_invalid_signature(client, create_product, payment_
     )
     assert response.status_code == 400
     orders = (await client.get("/api/v1/orders", headers=headers)).json()
-    assert orders[0]["status"] == "pending"  # no free lunches
+    assert orders["items"][0]["status"] == "pending"  # no free lunches
 
 
 async def test_verify_rejects_mismatched_razorpay_order(client, create_product, payment_env, fake_razorpay):
@@ -230,7 +230,7 @@ async def test_webhook_marks_order_paid(client, create_product, payment_env, fak
     )
     assert response.status_code == 200
     orders = (await client.get("/api/v1/orders", headers=headers)).json()
-    assert orders[0]["status"] == "paid"
+    assert orders["items"][0]["status"] == "paid"
 
 
 async def test_webhook_rejects_invalid_signature(client, create_product, payment_env, fake_razorpay):
@@ -247,7 +247,7 @@ async def test_webhook_rejects_invalid_signature(client, create_product, payment
     )
     assert response.status_code == 400
     orders = (await client.get("/api/v1/orders", headers=headers)).json()
-    assert orders[0]["status"] == "pending"
+    assert orders["items"][0]["status"] == "pending"
 
 
 async def test_webhook_idempotent(client, create_product, payment_env, fake_razorpay):

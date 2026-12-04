@@ -68,3 +68,27 @@ async def test_me_with_garbage_token(client):
         "/api/v1/auth/me", headers={"Authorization": "Bearer nonsense"}
     )
     assert response.status_code == 401
+
+async def test_me_requires_login(client):
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 401
+
+
+async def test_me_returns_current_user(client):
+    await client.post(
+        "/api/v1/auth/register",
+        json={"email": "alice@example.com", "password": "supersecret123"},
+    )
+    token = (
+        await client.post(
+            "/api/v1/auth/login",
+            data={"username": "alice@example.com", "password": "supersecret123"},
+        )
+    ).json()["access_token"]
+    response = await client.get(
+        "/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["email"] == "alice@example.com"
+    assert body["is_admin"] == False

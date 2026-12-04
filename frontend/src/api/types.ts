@@ -25,3 +25,10 @@ export interface Page<T> {
   items: T[]
   total: number
 }
+
+
+export interface User {
+  id: number
+  email: string
+  role: "user" | "admin"
+}

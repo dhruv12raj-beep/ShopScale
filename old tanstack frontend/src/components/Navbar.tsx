@@ -1,12 +1,23 @@
 import { Link } from "react-router-dom"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { fetchCart } from "../api/cart"
 import { useAuthStore } from "../stores/auth"
+import { useCartDrawer } from "../stores/cartDrawer"
 
 export default function Navbar() {
   const token = useAuthStore((s) => s.token)
   const user = useAuthStore((s) => s.user)
   const logout = useAuthStore((s) => s.logout)
+  const openCart = useCartDrawer((s) => s.open)
   const queryClient = useQueryClient()
+
+  // Same key as the drawer → ONE request feeds badge and drawer both
+  const { data: cart } = useQuery({
+    queryKey: ["cart"],
+    queryFn: fetchCart,
+    enabled: !!token,
+  })
+  const count = cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0
 
   function handleLogout() {
     logout()
@@ -23,12 +34,29 @@ export default function Navbar() {
         <div className="flex items-center gap-4">
           {token ? (
             <>
+              <button
+                onClick={openCart}
+                className="relative rounded-lg border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50"
+              >
+                🛒 Cart
+                {count > 0 && (
+                  <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
+                    {count}
+                  </span>
+                )}
+              </button>
               <span className="text-sm text-gray-600">{user?.email ?? "…"}</span>
               <Link
                 to="/account"
                 className="text-sm font-medium text-blue-600 hover:underline"
               >
                 Account
+              </Link>
+              <Link
+                to="/orders"
+                className="text-sm font-medium text-blue-600 hover:underline"
+              >
+                Orders
               </Link>
               <button
                 onClick={handleLogout}

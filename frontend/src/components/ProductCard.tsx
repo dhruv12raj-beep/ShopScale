@@ -1,27 +1,50 @@
-import type { Product } from "../api/types"
+import { Link } from "react-router-dom"
+import type { Product } from "../types"
+
+// No image field in the backend — so each product gets a deterministic warm
+// swatch derived from its id. Same color every render, zero requests, and
+// the grid gets visual rhythm without a single stock photo.
+const SWATCHES = ["#e9d8c3", "#dcc5ae", "#e3cbb8", "#d6bfa8", "#e8d5c4", "#d9c9b4"]
 
 export default function ProductCard({ product }: { product: Product }) {
+  const swatch = SWATCHES[product.id % SWATCHES.length]
+  const lowStock = product.stock > 0 && product.stock <= 5
+
   return (
-    <div className="flex flex-col rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:shadow-md">
-      <h3 className="text-lg font-semibold">{product.name}</h3>
-      {product.description && (
-        <p className="mt-1 line-clamp-2 text-sm text-gray-500">{product.description}</p>
-      )}
-      <p className="mt-2 text-xl font-bold">₹{Number(product.price).toFixed(2)}</p>
-      <div className="mt-2 flex items-center justify-between text-sm">
-        {product.stock === 0 ? (
-          <span className="font-medium text-red-600">Out of stock</span>
-        ) : (
-          <span className="text-green-700">{product.stock} in stock</span>
-        )}
-        {product.rating_count > 0 ? (
-          <span className="text-amber-600">
-            ★ {Number(product.rating_avg).toFixed(1)} ({product.rating_count})
-          </span>
-        ) : (
-          <span className="text-gray-400">No reviews</span>
-        )}
+    <Link to={`/products/${product.id}`} className="group block">
+      <div
+        className="flex aspect-square items-center justify-center rounded-2xl shadow-soft transition-shadow duration-300 group-hover:shadow-lift"
+        style={{ backgroundColor: swatch }}
+      >
+        <span className="font-display text-7xl font-semibold text-ink/15">
+          {product.name.charAt(0).toUpperCase()}
+        </span>
       </div>
-    </div>
+      <div className="mt-3 space-y-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="truncate font-medium">{product.name}</h3>
+          <p className="font-display text-lg font-semibold tabular-nums">
+            ₹{Number(product.price).toLocaleString("en-IN")}
+          </p>
+        </div>
+        <div className="flex items-center justify-between text-xs text-ink-soft">
+          <span className="truncate">
+            {product.categories.map((c) => c.name).join(" · ") || "Objects"}
+          </span>
+          {product.rating_count > 0 ? (
+            <span className="whitespace-nowrap">
+              ★ {Number(product.rating_avg).toFixed(1)} ({product.rating_count})
+            </span>
+          ) : (
+            <span className="whitespace-nowrap">New</span>
+          )}
+        </div>
+        {product.stock === 0 ? (
+          <p className="text-xs font-medium text-clay">Out of stock</p>
+        ) : lowStock ? (
+          <p className="text-xs font-medium text-clay">Only {product.stock} left</p>
+        ) : null}
+      </div>
+    </Link>
   )
 }

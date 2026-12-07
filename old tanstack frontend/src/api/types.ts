@@ -32,3 +32,28 @@ export interface User {
   email: string
   role: "user" | "admin"
 }
+
+export type OrderStatus =
+  | "pending"
+  | "paid"
+  | "shipped"
+  | "delivered"
+  | "cancelled"
+  | "expired"
+
+export interface OrderItem {
+  id: number
+  product_id: number
+  product_name: string
+  price: string
+  size: string | null
+  quantity: number
+}
+
+export interface Order {
+  id: number
+  status: OrderStatus
+  total: string
+  created_at: string
+  items: OrderItem[]
+}

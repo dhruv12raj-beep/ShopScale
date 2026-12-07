@@ -28,3 +28,7 @@ export async function fetchProducts(filters: ProductFilters): Promise<Page<Produ
   if (filters.max_price) params.set("max_price", filters.max_price)
   return api<Page<Product>>(`/products?${params}`)
 }
+
+export async function fetchProduct(id: number): Promise<Product> {
+  return api<Product>(`/products/${id}`)
+}

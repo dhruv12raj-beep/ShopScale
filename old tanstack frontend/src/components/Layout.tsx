@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { Outlet } from "react-router-dom"
 import Navbar from "./Navbar"
+import CartDrawer from "./CartDrawer"
 import { getMe } from "../api/auth"
 import { useAuthStore } from "../stores/auth"
 
@@ -20,6 +21,7 @@ export default function Layout() {
     <div className="min-h-screen bg-gray-50">
       <Navbar />
       <Outlet />
+      <CartDrawer />
     </div>
   )
 }

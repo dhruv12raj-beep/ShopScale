@@ -7,6 +7,9 @@ import './App.css'
 import Layout from "./components/layout/Layout"
 import HomePage from "./pages/HomePage.tsx"
 import ShopPage from "./pages/ShopPage.tsx"
+import AccountPage from "./pages/AccountPage"
+import AuthPage from "./pages/AuthPage"
+import RequireAuth from "./components/RequireAuth"
 
 export const router = createBrowserRouter([
   {
@@ -15,10 +18,18 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: "shop", element: <ShopPage /> },
+      { path: "auth", element: <AuthPage /> },
+      {
+        path: "account",
+        element: (
+          <RequireAuth>
+            <AccountPage />
+          </RequireAuth>
+        ),
+      },
     ],
   },
 ])
-
 
 function App() {
   const [count, setCount] = useState(0)

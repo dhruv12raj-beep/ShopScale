@@ -111,7 +111,7 @@ async def test_filter_products_by_category(client, admin_headers):
         headers=admin_headers,
     )
 
-    response = await client.get("/api/v1/products", params={"category_id": electronics})
+    response = await client.get("/api/v1/products", params={"category_ids": [electronics]})
     body = response.json()
     assert body["total"] == 1
     assert body["items"][0]["name"] == "Mouse"

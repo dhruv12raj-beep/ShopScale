@@ -1,7 +1,8 @@
 export interface User {
   id: number
   email: string
-  role: "user" | "admin"
+  is_admin: boolean
+  created_at: string
 }
 
 export interface Category {
@@ -18,14 +19,15 @@ export interface Variant {
 export interface Product {
   id: number
   name: string
-  description: string | null
-  price: string // Decimal crosses the wire as a string — money is never a float
+  price: string
   stock: number
+  created_at: string // ← was on the wire all along
   categories: Category[]
   variants: Variant[]
   rating_avg: string | null
   rating_count: number
-}
+} // description: gone — nothing ever read it (Phase 3's PDP would have
+  // been the first, and it would have rendered blank forever)
 
 export interface Page<T> {
   items: T[]

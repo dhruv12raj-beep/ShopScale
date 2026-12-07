@@ -1,23 +1,33 @@
-import { configureStore } from "@reduxjs/toolkit"
+import { configureStore, createListenerMiddleware } from "@reduxjs/toolkit"
 import { setupListeners } from "@reduxjs/toolkit/query"
 import { baseApi } from "../api/baseApi"
-import authReducer from "../features/auth/authSlice"
+import authReducer, { logout } from "../features/auth/authSlice"
+
+// ONE logout action, TWO trigger paths (manual click + 401 auto-logout),
+// ONE required side effect: wipe the cache. The cache is keyed by query,
+// not by user — without this, bob's session could open with alice's data.
+// The listener watches for the action and does the cleanup, no matter
+// who dispatched it or from where.
+const authListener = createListenerMiddleware()
+authListener.startListening({
+  actionCreator: logout,
+  effect: async (_action, listenerApi) => {
+    listenerApi.dispatch(baseApi.util.resetApiState())
+  },
+})
 
 export const store = configureStore({
   reducer: {
     [baseApi.reducerPath]: baseApi.reducer,
     auth: authReducer,
   },
-  // RTK Query's middleware manages the cache: dedup, aborts, invalidation
-  middleware: (getDefault) => getDefault().concat(baseApi.middleware),
+  middleware: (getDefault) =>
+    getDefault().concat(baseApi.middleware, authListener.middleware),
 })
 
-// Enables refetchOnFocus / refetchOnReconnect when we turn those on later
 setupListeners(store.dispatch)
 
-// Token persistence — hand-rolled so you SEE the machinery (redux-persist
-// is the packaged version of exactly this). The store is the source of truth;
-// localStorage is just a mirror of one field.
+// Token persistence — the store is the source of truth, localStorage a mirror
 let prevToken: string | null = store.getState().auth.token
 store.subscribe(() => {
   const token = store.getState().auth.token

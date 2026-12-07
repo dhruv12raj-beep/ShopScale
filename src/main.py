@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI):
     with suppress(asyncio.CancelledError):
         await task
 
-app = FastAPI(title="Shop Scale", lifespan=lifespan)
+app = FastAPI(title="Mitti", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

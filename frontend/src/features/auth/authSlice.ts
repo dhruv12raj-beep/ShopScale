@@ -1,14 +1,15 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit"
-import type { User } from "../../types"
 
+// The slice owns ONLY the token — the one thing the browser truly owns.
+// Identity ("who is this token?") is server state: it lives in the RTK
+// Query cache via getMe, exactly like products do. No setUser, no user
+// field, nothing to go stale.
 interface AuthState {
   token: string | null
-  user: User | null
 }
 
 const initialState: AuthState = {
   token: localStorage.getItem("token"),
-  user: null, // identity is ALWAYS re-fetched from /auth/me — never trusted from storage
 }
 
 const authSlice = createSlice({
@@ -18,15 +19,11 @@ const authSlice = createSlice({
     setCredentials: (state, action: PayloadAction<{ token: string }>) => {
       state.token = action.payload.token
     },
-    setUser: (state, action: PayloadAction<User | null>) => {
-      state.user = action.payload
-    },
     logout: (state) => {
       state.token = null
-      state.user = null
     },
   },
 })
 
-export const { setCredentials, setUser, logout } = authSlice.actions
+export const { setCredentials, logout } = authSlice.actions
 export default authSlice.reducer

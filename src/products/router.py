@@ -120,7 +120,7 @@ async def list_products(
     search: str | None = None,
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
-    category_id: int | None = None,
+    category_ids: list[int] = Query(default=[]),
     sort: ProductSort = "id",
     order: SortOrder = "asc",
     limit: int = Query(default=20, ge=1, le=100),
@@ -135,15 +135,15 @@ async def list_products(
         conditions.append(Product.price >= min_price)
     if max_price is not None:
         conditions.append(Product.price <= max_price)
-    if category_id is not None:
-        conditions.append(product_categories.c.category_id == category_id)
+    if category_ids:
+        query = query.filter(Product.categories.any(Category.id.in_(category_ids)))
 
     count_query = select(func.count()).select_from(Product)
     query = select(Product)
     if conditions:
         count_query = count_query.where(*conditions)
         query = query.where(*conditions)
-    if category_id is not None:
+    if category_ids:
         count_query = count_query.join(
             product_categories, product_categories.c.product_id == Product.id
         )

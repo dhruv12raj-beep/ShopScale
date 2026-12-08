@@ -1,5 +1,6 @@
 import { Link, useLocation, useParams } from "react-router-dom"
 import { useGetOrderQuery, useCancelOrderMutation, type OrderStatus } from "../features/orders/ordersApi"
+import { useAppSelector } from "../app/hooks"
 
 const rupee = (s: string) => `₹${Number(s).toLocaleString("en-IN")}`
 
@@ -19,11 +20,12 @@ export default function OrderPage() {
   const { id } = useParams()
   const orderId = Number(id)
   const location = useLocation()
-  // One-time banner — router state, not URL. Refresh = it's gone, correctly.
+  const token = useAppSelector((s) => s.auth.token)
   const justPlaced = (location.state as { justPlaced?: boolean } | null)?.justPlaced === true
 
+  // Garbage URL → skip. No token → skip. Either way: no request, no 401.
   const { data: order, isLoading, isError, error } = useGetOrderQuery(orderId, {
-    skip: !Number.isInteger(orderId), // /orders/abc → NaN → never asks the server
+    skip: !Number.isInteger(orderId) || !token,
   })
   const [cancelOrder, { isLoading: cancelling, error: cancelError }] = useCancelOrderMutation()
 
@@ -38,9 +40,22 @@ export default function OrderPage() {
     }
   }
 
-  if (isLoading) return <OrderSkeleton />
+  if (!Number.isInteger(orderId)) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-24 text-center">
+        <p className="font-display text-3xl font-semibold">This order doesn't exist.</p>
+        <p className="mt-2 text-sm text-ink-soft">It may belong to another account — or never was.</p>
+        <Link
+          to="/shop"
+          className="mt-6 inline-block rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-cream transition hover:bg-clay"
+        >
+          Back to the shop
+        </Link>
+      </div>
+    )
+  }
 
-  if (authError) {
+  if (!token || authError) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-24 text-center">
         <p className="font-display text-3xl font-semibold">Orders live behind the door.</p>
@@ -50,6 +65,8 @@ export default function OrderPage() {
       </div>
     )
   }
+
+  if (isLoading) return <OrderSkeleton />
 
   if (isError || !order) {
     return (
@@ -108,8 +125,6 @@ export default function OrderPage() {
         </li>
       </ul>
 
-      {/* Cancel only offered while pending — the undocumented
-          non-pending error path never gets a chance to fire. */}
       {order.status === "pending" && (
         <button
           onClick={handleCancel}

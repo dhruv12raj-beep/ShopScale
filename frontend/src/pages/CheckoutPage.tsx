@@ -1,20 +1,21 @@
 import { Link, useNavigate } from "react-router-dom"
 import { useGetCartQuery } from "../features/cart/cartApi"
 import { useCheckoutMutation } from "../features/orders/ordersApi"
+import { useAppSelector } from "../app/hooks"
 
 const rupee = (s: string) => `₹${Number(s).toLocaleString("en-IN")}`
 
 export default function CheckoutPage() {
   const navigate = useNavigate()
-  const { data: cart, isLoading, error } = useGetCartQuery()
-  const [checkout, { isLoading: placing, error: placeError }] = useCheckoutMutation()
+  const token = useAppSelector((s) => s.auth.token)
 
-  const authError = error != null && "status" in error && error.status === 401
+  // No token → this query doesn't exist. No request, no 401, no loop.
+  const { data: cart, isLoading, error } = useGetCartQuery(undefined, { skip: !token })
+  const [checkout, { isLoading: placing, error: placeError }] = useCheckoutMutation()
 
   async function handlePlace() {
     try {
-      // The entire request is zero bytes of body — the server
-      // already knows the cart. Architecture paying rent.
+      // Zero bytes of body — the server already knows the cart.
       const order = await checkout().unwrap()
       navigate(`/orders/${order.id}`, { state: { justPlaced: true } })
     } catch (err) {
@@ -22,9 +23,9 @@ export default function CheckoutPage() {
     }
   }
 
-  if (isLoading) return <CheckoutSkeleton />
-
-  if (authError) {
+  // Logged out — rendered from client state alone, no server round trip.
+  // Expired token (401) lands on the same door.
+  if (!token || (error != null && "status" in error && error.status === 401)) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-24 text-center">
         <p className="font-display text-3xl font-semibold">Checkout lives behind the door.</p>
@@ -34,6 +35,8 @@ export default function CheckoutPage() {
       </div>
     )
   }
+
+  if (isLoading) return <CheckoutSkeleton />
 
   if (!cart || cart.items.length === 0) {
     return (

@@ -5,17 +5,35 @@ import {
   useRemoveFromCartMutation,
   useClearCartMutation,
 } from "../features/cart/cartApi"
+import { useAppSelector } from "../app/hooks" // NEW
 
 // Prices arrive as STRINGS ("1899.00") — Number() before any display.
 const rupee = (s: string) => `₹${Number(s).toLocaleString("en-IN")}`
 
 export default function CartPage() {
-  const { data: cart, isLoading, isError, error } = useGetCartQuery()
+  const token = useAppSelector((s) => s.auth.token) // NEW
+
+  // NEW: No token → the query doesn't exist. No request, no 401, no loop.
+  const { data: cart, isLoading, isError, error } = useGetCartQuery(undefined, { skip: !token })
   const [updateQuantity, { isLoading: updating, error: updateError }] = useUpdateQuantityMutation()
   const [removeFromCart] = useRemoveFromCartMutation()
   const [clearCart] = useClearCartMutation()
 
-  // Same kindness as the PDP: a 401 gets a door, not a dead end.
+  // NEW: Logged out — decided from client state alone. Zero server requests.
+  // Must come BEFORE isLoading: a skipped query never loads, so without this
+  // check it would fall through to "The cart didn't load" — wrong message.
+  if (!token) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-24 text-center">
+        <p className="font-display text-3xl font-semibold">Your cart lives behind the door.</p>
+        <p className="mt-2 text-sm text-ink-soft">
+          <Link to="/auth" className="underline underline-offset-4">Log in</Link> to see what you've saved.
+        </p>
+      </div>
+    )
+  }
+
+  // Expired/invalid token: request fired once, server said 401 — still a door.
   const authError = error != null && "status" in error && error.status === 401
 
   if (isLoading) return <CartSkeleton />
@@ -145,16 +163,16 @@ export default function CartPage() {
           </div>
           <p className="mt-2 text-xs text-ink-soft">Shipping and taxes settle at checkout.</p>
 
-        <Link
-          to="/checkout"
-          className="mt-6 block w-full rounded-full bg-ink px-8 py-3 text-center text-sm font-medium text-cream transition hover:bg-clay"
-        >
-          Proceed to checkout
-        </Link>
-        <p className="mt-3 text-center text-xs text-ink-soft">
-          No address or payment yet — pre-launch places a pending order.
-        </p>
-          </aside>
+          <Link
+            to="/checkout"
+            className="mt-6 block w-full rounded-full bg-ink px-8 py-3 text-center text-sm font-medium text-cream transition hover:bg-clay"
+          >
+            Proceed to checkout
+          </Link>
+          <p className="mt-3 text-center text-xs text-ink-soft">
+            No address or payment yet — pre-launch places a pending order.
+          </p>
+        </aside>
       </div>
 
       {updateError && (

@@ -6,7 +6,7 @@ import {
   type FetchBaseQueryError,
 } from "@reduxjs/toolkit/query/react"
 import { logout } from "../features/auth/authSlice"
-import type { RootState } from "./app/store"
+import type { RootState } from "../app/store"
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: "http://localhost:8000/api/v1",

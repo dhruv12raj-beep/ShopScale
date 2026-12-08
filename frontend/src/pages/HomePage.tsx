@@ -1,4 +1,7 @@
 import { Link } from "react-router-dom"
+import { useGetProductsQuery } from "../features/products/productsApi"
+import ProductCard from "../components/ProductCard"
+import ProductGridSkeleton from "../components/ProductGridSkeleton"
 
 const BENEFITS = [
   { icon: "✦", label: "Free shipping over ₹999" },
@@ -8,6 +11,14 @@ const BENEFITS = [
 ]
 
 export default function HomePage() {
+  // First RTK Query hook: filters in → cached Page<Product> out
+  const { data: arrivals, isLoading } = useGetProductsQuery({
+    sort: "created_at",
+    order: "desc",
+    limit: 4,
+    offset: 0,
+  })
+
   return (
     <div>
       {/* Hero — static and typographic. Carousels lose to static heroes [2];
@@ -69,9 +80,15 @@ export default function HomePage() {
           </Link>
         </div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-4">
-          <p className="col-span-full text-ink-soft">
-            The shelves are being stocked — check back soon.
-          </p>
+          {isLoading || !arrivals ? (
+            <ProductGridSkeleton count={4} />
+          ) : arrivals.items.length === 0 ? (
+            <p className="col-span-full text-ink-soft">
+              The shelves are being stocked — check back soon.
+            </p>
+          ) : (
+            arrivals.items.map((p) => <ProductCard key={p.id} product={p} />)
+          )}
         </div>
       </section>
     </div>

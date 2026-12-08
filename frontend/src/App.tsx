@@ -6,7 +6,9 @@ import AccountPage from "./pages/AccountPage"
 import AuthPage from "./pages/AuthPage"
 import RequireAuth from "./components/RequireAuth"
 import ProductPage from "./pages/ProductPage"
-import CartStubPage from "./pages/CartStubPage"
+import CartPage from "./pages/CartPage"
+import CheckoutPage from "./pages/CheckoutPage"
+import OrderPage from "./pages/OrderPage"
 
 export const router = createBrowserRouter([
   {
@@ -16,6 +18,11 @@ export const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: "shop", element: <ShopPage /> },
       { path: "auth", element: <AuthPage /> },
+      {path: "cart", element: <CartPage />},
+      { path: "checkout", element: <CheckoutPage /> },
+      { path: "orders/:id", element: <OrderPage /> },
+
+
       {
         path: "account",
         element: (
@@ -31,7 +38,7 @@ export const router = createBrowserRouter([
         path: "cart",
         element: (
           <RequireAuth>
-            <CartStubPage />
+            <CartPage />
           </RequireAuth>  
         ),
       },

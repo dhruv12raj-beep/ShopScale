@@ -21,20 +21,19 @@ export default function ProductPage() {
   const selectedVariant = product?.variants.find((v) => v.id === selectedVariantId) ?? null
 
   async function handleAdd() {
-    if (!selectedVariant || !product) return
-    try {
-      // unwrap() — the Login pattern: throws on error, try/catch reads clean
-      await addToCart({
-        product_id: product.id, // ← the 422 demanded this field
-        variant_id: selectedVariant.id,
-        quantity: Math.min(qty, selectedVariant.stock), // clamp at the wire
-      }).unwrap()
-      setAdded(true)
-      setTimeout(() => setAdded(false), 1500)
-    } catch (err) {
-      console.log("🚨 add-to-cart error:", err) // keep until Phase 4 lands
-    }
+  if (!selectedVariant || !product) return
+  try {
+    await addToCart({
+      product_id: product.id,
+      size: selectedVariant.size, // ← /docs says size — variant_id was ignored
+      quantity: Math.min(qty, selectedVariant.stock),
+    }).unwrap()
+    setAdded(true)
+    setTimeout(() => setAdded(false), 1500)
+  } catch (err) {
+    console.log("🚨 add-to-cart error:", err)
   }
+}
 
   if (isLoading) return <ProductPageSkeleton />
 
